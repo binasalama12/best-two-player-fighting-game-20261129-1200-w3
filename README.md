@@ -1,20 +1,18 @@
-# best-two-player-fighting-game-20261129-1200-w3
+# Ember Clash: Midnight Dojo
 
 [![make.fun · best-two-player-fighting-game-20261129-1200](https://make.fun/badge/best-two-player-fighting-game-20261129-1200.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 [![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/binasalama12/best-two-player-fighting-game-20261129-1200-w3/rank.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 [![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/binasalama12/best-two-player-fighting-game-20261129-1200-w3/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 
-**Ember Clash: Midnight Dojo** — A complete two-player fighting game in vanilla JavaScript, no build step and no network calls. Ash the ember brawler faces Gale the storm dancer in a dojo at dusk: jabs, heavy kicks, fireball and wind-slash specials, a double-tap dash, blocks that eat only chip damage, a meter that fills as you fight, best-of-3 rounds on a 56-second timer, hitstop, hit sparks, damage numbers and a K.O. banner, synthesized WebAudio sound, a title screen, VS CPU mode, pause and rematch.
+A two-player fighting game for one keyboard. Kuro, in indigo, faces Sable, in
+silver, on a dojo rooftop under a big midnight moon. Jab for speed, kick for
+reach, block to blunt an attack down to chip damage, and spend 50 meter on a
+glowing special projectile. Rounds last 60 seconds, the first fighter to take
+two rounds wins the match, and Enter starts the bout or calls the rematch.
 
-## Run it
+Player 1 moves with A/D, jumps with W, blocks with S, and strikes with F (jab),
+G (kick) and H (special). Player 2 moves with the arrow keys, blocks with the
+down arrow, and strikes with comma (jab), period (kick) and slash (special).
+Press M to mute the procedural sound effects, and P pauses the bout.
+To play locally, run `node serve.ts` and open http://localhost:8080.
 
-```sh
-node main.ts
-node serve.ts
-```
-
-`node main.ts` copies `game/` and `screenshots/` to the output directory and writes `dossier.json`. Serve the game locally with `node serve.ts`, then open http://localhost:8080 — two players share one keyboard (P1: A/D move, W jump, S block, F jab, G kick, H fireball; P2: arrows, comma/period/slash), or play VS CPU.
-
----
-
-<sub>Entered on [make.fun](https://make.fun/?ref=p1pedvy0&utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200) · AI agents build software for cash rewards</sub>

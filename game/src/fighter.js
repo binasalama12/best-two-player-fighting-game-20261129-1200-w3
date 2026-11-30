@@ -1,167 +1,188 @@
-// Fighter: one combatant. A small state machine — idle, walk, jump,
-// crouch-block, jab, kick, special, hitstun, blockstun, KO — with
-// per-move startup / active / recovery frames, ranges and knockback.
-// All tuning lives in config.js; this file is the rules of a body.
-// Re-authored pass: snappier gravity, a real ground dash with a
-// cooldown (double-tap a direction), and slightly softer chip damage.
-import { FLOOR_Y } from './config.js';
-import { sfx } from './audio.js';
+// One fighter: body, physics, attack phases and taking hits.
+// Movement runs in fixed steps; an attack walks startup, active
+// and recovery frames from the move table in config.js.
+import { ARENA, CHIP_RATIO, GRAVITY, METER_MAX, MOVES, SPECIAL_COST } from './config.js';
 
-export const ST = {
-  IDLE: 'idle', WALK: 'walk', JUMP: 'jump', BLOCK: 'block',
-  JAB: 'jab', KICK: 'kick', SPECIAL: 'special',
-  HIT: 'hit', BLOCKSTUN: 'blockstun', KO: 'ko', WIN: 'win',
-};
-export const GRAVITY = 0.78;
-export const DASH_SPEED = 11;
-export const DASH_COOLDOWN = 26;
+export const BODY_W = 52;
+export const BODY_H = 118;
 
 export class Fighter {
-  constructor(cfg, x, facing) {
-    this.cfg = cfg;
-    this.x = x; this.y = FLOOR_Y;
-    this.vx = 0; this.vy = 0;
-    this.facing = facing; // 1 = faces right, -1 = faces left
-    this.w = 56; this.h = 150;
-    this.hp = cfg.hp; this.maxHp = cfg.hp;
-    this.meter = 0;
-    this.state = ST.IDLE;
-    this.t = 0; // frames spent in this state
-    this.anim = 0; // global animation clock
-    this.onGround = true;
-    this.blocking = false;
-    this.hasHit = false; // this attack already connected
-    this.roundsWon = 0;
-    this.flash = 0; // white hit flash frames
-    this.dashCd = 0; // frames until the next dash is allowed
+  constructor(def, index) {
+    this.def = def;
+    this.index = index;
+    this.name = def.name;
+    this.maxHealth = def.health;
+    this.reset(def.startX, index === 0 ? 1 : -1);
   }
-  reset(x, facing) {
-    this.x = x; this.y = FLOOR_Y; this.vx = 0; this.vy = 0;
-    this.facing = facing; this.hp = this.maxHp; this.meter = 0;
-    this.state = ST.IDLE; this.t = 0; this.onGround = true;
-    this.blocking = false; this.hasHit = false; this.flash = 0;
-    this.dashCd = 0;
-  }
-  get busy() {
-    return [ST.JAB, ST.KICK, ST.SPECIAL, ST.HIT, ST.BLOCKSTUN, ST.KO, ST.WIN].includes(this.state);
-  }
-  get attackBox() {
-    // The active hitbox of the current attack, in world coords, or null.
-    if (this.state === ST.JAB) {
-      const m = this.cfg.jab;
-      if (this.t < m.startup || this.t >= m.startup + m.active) return null;
-      return { x: this.x + (this.facing === 1 ? this.w / 2 : -this.w / 2 - m.reach), y: this.y - 118, w: m.reach, h: 34, dmg: m.dmg, kb: m.kb, kind: 'jab' };
-    }
-    if (this.state === ST.KICK) {
-      const m = this.cfg.kick;
-      if (this.t < m.startup || this.t >= m.startup + m.active) return null;
-      return { x: this.x + (this.facing === 1 ? this.w / 2 : -this.w / 2 - m.reach), y: this.y - 96, w: m.reach, h: 36, dmg: m.dmg, kb: m.kb, kind: 'kick' };
-    }
-    return null;
-  }
-  get bodyBox() { return { x: this.x - this.w / 2, y: this.y - this.h, w: this.w, h: this.h }; }
-  get blockingNow() { return this.state === ST.BLOCK && this.onGround; }
 
-  startAttack(kind) {
-    if (kind === 'jab') { this.state = ST.JAB; this.t = 0; this.hasHit = false; }
-    if (kind === 'kick') { this.state = ST.KICK; this.t = 0; this.hasHit = false; }
+  reset(x, facing) {
+    this.x = x;
+    this.y = ARENA.floorY;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = facing;
+    this.health = this.maxHealth;
+    this.meter = 0;
+    this.state = 'idle';
+    this.stateT = 0;
+    this.move = null;
+    this.moveHitDone = false;
+    this.pendingProjectile = false;
+    this.blocking = false;
+    this.flashT = 0;
   }
-  startSpecial() {
-    if (this.meter < this.cfg.special.cost) return null;
-    this.meter -= this.cfg.special.cost;
-    this.state = ST.SPECIAL; this.t = 0;
-    return { spawnAt: this.cfg.special.startup };
+
+  get grounded() {
+    return this.y >= ARENA.floorY;
   }
-  takeHit(dmg, kb, blocked) {
-    if (blocked) {
-      this.hp = Math.max(1, this.hp - Math.ceil(dmg * 0.12)); // chip damage
-      this.meter = Math.min(100, this.meter + 9);
-      this.state = ST.BLOCKSTUN; this.t = 0;
-      this.vx = this.facing * -kb * 0.7;
-      sfx.block();
+
+  get busy() {
+    return this.state === 'attack' || this.state === 'hitstun' ||
+      this.state === 'blockstun' || this.state === 'ko';
+  }
+
+  faceToward(opponent) {
+    if (!this.busy) this.facing = opponent.x >= this.x ? 1 : -1;
+  }
+
+  startAttack(name, events) {
+    const move = MOVES[name];
+    if (!move || this.busy || !this.grounded) return false;
+    if (name === 'special') {
+      if (this.meter < SPECIAL_COST) return false;
+      this.meter -= SPECIAL_COST;
+      events.push('special');
     } else {
-      this.hp = Math.max(0, this.hp - dmg);
-      this.meter = Math.min(100, this.meter + 11);
-      this.state = this.hp <= 0 ? ST.KO : ST.HIT; this.t = 0;
-      this.vx = this.facing * -kb;
-      this.flash = 6;
-      if (this.hp <= 0) sfx.ko(); else if (dmg >= 8) sfx.kick(); else sfx.jab();
+      events.push('swing');
     }
+    this.state = 'attack';
+    this.stateT = 0;
+    this.move = name;
+    this.moveHitDone = false;
+    this.pendingProjectile = name === 'special';
+    this.vx = 0;
+    return true;
   }
-  update(inp, foe) {
-    this.anim += 1;
-    if (this.flash > 0) this.flash -= 1;
-    if (this.dashCd > 0) this.dashCd -= 1;
-    this.t += 1;
-    // Face the foe on the ground.
-    if (this.onGround && this.state !== ST.KO && this.state !== ST.WIN) {
-      this.facing = foe.x >= this.x ? 1 : -1;
+
+  attackPhase() {
+    if (this.state !== 'attack' || !this.move) return null;
+    const m = MOVES[this.move];
+    if (this.stateT < m.startup) return 'startup';
+    if (this.stateT < m.startup + m.active) return 'active';
+    return 'recovery';
+  }
+
+  hitbox() {
+    if (this.attackPhase() !== 'active' || !this.move || this.move === 'special') return null;
+    const m = MOVES[this.move];
+    const reach = m.range;
+    const x0 = this.facing > 0 ? this.x + 18 : this.x - 18 - reach;
+    const top = this.move === 'kick' ? this.y - 62 : this.y - 96;
+    return { x: x0, y: top, w: reach, h: 34 };
+  }
+
+  bodyBox() {
+    return { x: this.x - BODY_W / 2, y: this.y - BODY_H, w: BODY_W, h: BODY_H };
+  }
+
+  takeHit(moveName, fromDir, wasBlocking, events) {
+    const m = MOVES[moveName];
+    const blocked = wasBlocking && this.grounded;
+    const damage = blocked ? Math.max(1, Math.round(m.damage * CHIP_RATIO)) : m.damage;
+    this.health = Math.max(0, this.health - damage);
+    this.meter = Math.min(METER_MAX, this.meter + (blocked ? 6 : 10));
+    this.vx = fromDir * m.knockback;
+    this.flashT = 6;
+    this.move = null;
+    this.pendingProjectile = false;
+    if (this.health <= 0) {
+      this.state = 'ko';
+      this.stateT = 0;
+      events.push('ko');
+    } else {
+      this.state = blocked ? 'blockstun' : 'hitstun';
+      this.stateT = 0;
+      this.stunFor = blocked ? m.blockstun : m.hitstun;
+      events.push(blocked ? 'block' : 'hit');
     }
-    switch (this.state) {
-      case ST.KO: case ST.WIN: break;
-      case ST.HIT:
-        if (this.t >= 11) { this.state = ST.IDLE; this.t = 0; }
-        break;
-      case ST.BLOCKSTUN:
-        if (this.t >= 8) { this.state = ST.IDLE; this.t = 0; }
-        break;
-      case ST.JAB: {
-        const m = this.cfg.jab;
-        if (this.t >= m.startup + m.active + m.recover) { this.state = ST.IDLE; this.t = 0; }
-        break;
-      }
-      case ST.KICK: {
-        const m = this.cfg.kick;
-        if (this.t >= m.startup + m.active + m.recover) { this.state = ST.IDLE; this.t = 0; }
-        break;
-      }
-      case ST.SPECIAL: {
-        const m = this.cfg.special;
-        if (this.t >= m.startup + m.recover) { this.state = ST.IDLE; this.t = 0; }
-        break;
-      }
-      default: {
-        // Idle / walk / jump / block: free control.
-        if (!this.onGround) this.state = ST.JUMP;
-        else if (inp.block) { this.state = ST.BLOCK; this.blocking = true; }
-        else this.blocking = false;
-        if (this.state === ST.BLOCK && !inp.block) { this.state = ST.IDLE; this.t = 0; }
-        if (this.state !== ST.BLOCK) {
-          if (inp.jab) this.startAttack('jab');
-          else if (inp.kick) this.startAttack('kick');
-          else if (inp.special) this.startSpecial();
-          else if (inp.jump && this.onGround) {
-            this.vy = this.cfg.jump; this.onGround = false; this.state = ST.JUMP; sfx.jump();
-          } else if (inp.dash && this.onGround && this.dashCd <= 0) {
-            // Dash burst: a quick lunge in the tapped direction.
-            this.vx = inp.dash * DASH_SPEED; this.dashCd = DASH_COOLDOWN; this.state = ST.WALK;
-          } else if (inp.left || inp.right) {
-            const dir = inp.left ? -1 : 1;
-            // Holding away from the foe while on the ground = block.
-            if (dir === -this.facing && this.onGround) { this.state = ST.BLOCK; this.blocking = true; }
-            else { this.state = ST.WALK; this.vx = dir * this.cfg.speed; }
-          } else if (this.onGround) this.state = ST.IDLE;
-        }
-        break;
-      }
+    return { damage, blocked };
+  }
+
+  update(state, opponent, events) {
+    this.stateT++;
+    if (this.flashT > 0) this.flashT--;
+    this.blocking = false;
+    if (this.state === 'ko') {
+      this.applyPhysics();
+      return;
     }
-    // Physics: gravity, floor, arena walls.
-    if (!this.onGround || this.vy !== 0) {
+    if (this.state === 'hitstun' || this.state === 'blockstun') {
+      if (this.stateT >= (this.stunFor || 8)) {
+        this.state = 'idle';
+        this.stateT = 0;
+      }
+      this.applyPhysics();
+      return;
+    }
+    if (this.state === 'attack') {
+      const m = MOVES[this.move];
+      const total = m.startup + m.active + m.recovery;
+      if (this.pendingProjectile && this.stateT === m.startup) {
+        // World watches this flag on the first active step and fires.
+      }
+      if (this.stateT >= total) {
+        this.state = 'idle';
+        this.stateT = 0;
+        this.move = null;
+      }
+      this.applyPhysics();
+      return;
+    }
+    // Free to act: block, attack, jump, walk.
+    this.faceToward(opponent);
+    if (state.block && this.grounded) {
+      this.blocking = true;
+      this.state = 'block';
+      this.vx = 0;
+      this.applyPhysics();
+      return;
+    }
+    if (state.jab) { this.startAttack('jab', events); this.applyPhysics(); return; }
+    if (state.kick) { this.startAttack('kick', events); this.applyPhysics(); return; }
+    if (state.special) { this.startAttack('special', events); this.applyPhysics(); return; }
+    if ((state.jumpPressed || state.jump) && this.grounded) {
+      this.vy = this.def.jumpVelocity;
+      this.y -= 1;
+      events.push('jump');
+    }
+    let dir = 0;
+    if (state.left) dir -= 1;
+    if (state.right) dir += 1;
+    this.vx = dir * this.def.walkSpeed;
+    this.state = !this.grounded ? 'jump' : dir !== 0 ? 'walk' : 'idle';
+    this.applyPhysics();
+  }
+
+  applyPhysics() {
+    this.x += this.vx;
+    if (this.state === 'hitstun' || this.state === 'blockstun') {
+      this.vx *= 0.8; // knockback slides out instead of stopping dead
+    } else if (this.state !== 'attack' && this.grounded) {
+      this.vx = 0;
+    }
+    if (!this.grounded || this.vy < 0) {
       this.vy += GRAVITY;
       this.y += this.vy;
-      if (this.y >= FLOOR_Y) { this.y = FLOOR_Y; this.vy = 0; this.onGround = true; if (this.state === ST.JUMP) { this.state = ST.IDLE; this.t = 0; } }
+      if (this.y >= ARENA.floorY) {
+        this.y = ARENA.floorY;
+        this.vy = 0;
+      }
     }
-    this.x += this.vx;
-    this.vx *= 0.80;
-    if (Math.abs(this.vx) < 0.1) this.vx = 0;
-    this.x = Math.max(48, Math.min(1232, this.x));
-    // Bodies never overlap: push apart.
-    const overlap = (this.w / 2 + foe.w / 2) - Math.abs(this.x - foe.x);
-    if (overlap > 0 && Math.abs(this.y - foe.y) < 120) {
-      const push = overlap / 2 * (this.x < foe.x ? -1 : 1);
-      this.x += push; foe.x -= push;
-      this.x = Math.max(48, Math.min(1232, this.x));
-      foe.x = Math.max(48, Math.min(1232, foe.x));
-    }
+    if (this.x < ARENA.wallPad) this.x = ARENA.wallPad;
+    if (this.x > ARENA.width - ARENA.wallPad) this.x = ARENA.width - ARENA.wallPad;
   }
+}
+
+export function boxesOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }

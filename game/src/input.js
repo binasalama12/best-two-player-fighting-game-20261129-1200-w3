@@ -1,57 +1,65 @@
-// Keyboard + mouse input. Two players share one keyboard; the mouse
-// clicks the title-screen buttons. Keys are read by `code`, so layout
-// does not matter. A short dash is recognised here: a fresh double-tap
-// of a direction within DASH_WINDOW_MS sets a dash flag for that player.
-import { KEYS } from './config.js';
-const down = new Set();
-const pressed = new Set();
-const lastTap = new Map();
-const dashFlags = { p1: 0, p2: 0 };
-const DASH_WINDOW_MS = 250;
-export const mouse = { x: 0, y: 0, clicked: false, clickX: 0, clickY: 0 };
-export function initInput(canvas) {
-  window.addEventListener('keydown', (e) => {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
-    if (!e.repeat) {
-      pressed.add(e.code);
-      const now = performance.now();
-      const prev = lastTap.get(e.code) || -Infinity;
-      if (now - prev <= DASH_WINDOW_MS) {
-        if (e.code === KEYS.p1.left || e.code === KEYS.p1.right) dashFlags.p1 = e.code === KEYS.p1.right ? 1 : -1;
-        if (e.code === KEYS.p2.left || e.code === KEYS.p2.right) dashFlags.p2 = e.code === KEYS.p2.right ? 1 : -1;
-      }
-      lastTap.set(e.code, now);
+// Keyboard state for both players, with edge detection so a tap
+// is one press, plus a full reset whenever the window loses focus.
+
+const P1_KEYS = {
+  left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS',
+  jab: 'KeyF', kick: 'KeyG', special: 'KeyH',
+};
+
+const P2_KEYS = {
+  left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown',
+  jab: 'Comma', kick: 'Period', special: 'Slash',
+};
+
+const EMPTY = {
+  left: false, right: false, jump: false, block: false,
+  jab: false, kick: false, special: false,
+};
+
+export class Input {
+  constructor() {
+    this.down = new Set();
+    this.pressed = new Set();
+    window.addEventListener('keydown', (ev) => {
+      if (!ev.repeat) this.pressed.add(ev.code);
+      this.down.add(ev.code);
+      // Arrows scroll the page and slash opens quick-find: claim both.
+      if (ev.code.startsWith('Arrow') || ev.code === 'Slash') ev.preventDefault();
+    });
+    window.addEventListener('keyup', (ev) => {
+      this.down.delete(ev.code);
+    });
+    window.addEventListener('blur', () => {
+      this.down.clear();
+      this.pressed.clear();
+    });
+  }
+
+  isDown(code) {
+    return this.down.has(code);
+  }
+
+  wasPressed(code) {
+    return this.pressed.has(code);
+  }
+
+  stateFor(player) {
+    const map = player === 0 ? P1_KEYS : P2_KEYS;
+    const state = { ...EMPTY };
+    for (const action of Object.keys(map)) {
+      state[action] = action === 'jab' || action === 'kick' || action === 'special'
+        ? this.pressed.has(map[action])
+        : this.down.has(map[action]);
     }
-    down.add(e.code);
-  });
-  window.addEventListener('keyup', (e) => down.delete(e.code));
-  canvas.addEventListener('mousemove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse.x = (e.clientX - r.left) * (canvas.width / r.width);
-    mouse.y = (e.clientY - r.top) * (canvas.height / r.height);
-  });
-  canvas.addEventListener('mousedown', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouse.clickX = (e.clientX - r.left) * (canvas.width / r.width);
-    mouse.clickY = (e.clientY - r.top) * (canvas.height / r.height);
-    mouse.clicked = true;
-  });
+    state.jumpPressed = this.pressed.has(map.jump);
+    return state;
+  }
+
+  endStep() {
+    this.pressed.clear();
+  }
 }
-export function isDown(code) { return down.has(code); }
-export function wasPressed(code) { return pressed.has(code); }
-export function endFrame() { pressed.clear(); mouse.clicked = false; dashFlags.p1 = 0; dashFlags.p2 = 0; }
-/** Read the held movement/attack state of one player ('p1' | 'p2'). */
-export function readPlayer(which) {
-  const k = KEYS[which];
-  return {
-    left: down.has(k.left),
-    right: down.has(k.right),
-    jump: pressed.has(k.jump),
-    block: down.has(k.block),
-    jab: pressed.has(k.jab),
-    kick: pressed.has(k.kick),
-    special: pressed.has(k.special),
-    dash: dashFlags[which] || 0,
-  };
+
+export function blankState() {
+  return { ...EMPTY, jumpPressed: false };
 }
-export function anyKey() { return pressed.size > 0; }

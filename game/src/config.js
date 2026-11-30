@@ -1,64 +1,58 @@
-// Ember Clash — configuration: fighters, stage palette, tuning.
-// Two original fighters: Ash the ember brawler (slow, heavy, fireball)
-// and Gale the storm dancer (fast, light, wind slash).
-// Re-authored tuning pass (w3): slightly shorter rounds, Ash a touch
-// quicker on his feet, Gale's jab softened — the dojo rewards pressure.
-export const GAME_TITLE = 'Ember Clash: Midnight Dojo';
-export const GAME_TAGLINE = 'THE DOJO NEVER SLEEPS.';
-export const CANVAS_W = 1280;
-export const CANVAS_H = 720;
-export const FLOOR_Y = 600;
-export const ROUND_TIME = 56;
-export const ROUNDS_TO_WIN = 2;
+// Arena, fighter and move tuning for Ember Clash: Midnight Dojo.
+// All durations are counted in fixed steps (60 steps = 1 second).
 
-export const FIGHTERS = [
+export const ARENA = {
+  width: 1280,
+  height: 720,
+  floorY: 606,
+  wallPad: 46,
+};
+
+export const GRAVITY = 0.85;
+export const ROUND_SECONDS = 60;
+export const STEPS_PER_SECOND = 60;
+export const METER_MAX = 100;
+export const SPECIAL_COST = 50;
+export const WINS_NEEDED = 2;
+export const CHIP_RATIO = 0.15;
+
+export const MOVES = {
+  jab: {
+    damage: 6, range: 76, startup: 5, active: 4, recovery: 9,
+    knockback: 3.4, hitstun: 11, blockstun: 7, meterGain: 9, lift: 0,
+  },
+  kick: {
+    damage: 10, range: 99, startup: 9, active: 5, recovery: 15,
+    knockback: 5.6, hitstun: 15, blockstun: 10, meterGain: 13, lift: 0,
+  },
+  special: {
+    damage: 14, range: 0, startup: 12, active: 3, recovery: 20,
+    knockback: 6.5, hitstun: 17, blockstun: 11, meterGain: 6, lift: 0,
+    projectileSpeed: 9.5,
+  },
+};
+
+export const FIGHTER_DEFS = [
   {
-    name: 'ASH',
-    full: 'Ash, Ember Brawler',
-    color: '#ff7a2f',
-    dark: '#c24e12',
-    trim: '#ffd23f',
-    skin: '#f2c29b',
-    hair: '#ff4d00',
-    speed: 3.6,
-    jump: -13.8,
-    hp: 100,
-    jab: { dmg: 5, range: 64, startup: 5, active: 3, recover: 7, reach: 80, kb: 2 },
-    kick: { dmg: 9, range: 92, startup: 10, active: 4, recover: 15, reach: 108, kb: 6 },
-    special: { dmg: 11, cost: 50, speed: 9.5, startup: 14, recover: 20 },
-    weight: 1.0,
+    name: 'Kuro',
+    color: '#4a4fd0',
+    dark: '#2b2f8a',
+    light: '#8f96ff',
+    skin: '#e8b58c',
+    startX: 372,
+    health: 100,
+    walkSpeed: 4.7,
+    jumpVelocity: -15.6,
   },
   {
-    name: 'GALE',
-    full: 'Gale, Storm Dancer',
-    color: '#2fd8c8',
-    dark: '#0f8f84',
-    trim: '#e8fff9',
-    skin: '#e8b98a',
-    hair: '#0e5f6e',
-    speed: 4.4,
-    jump: -14.2,
-    hp: 100,
-    jab: { dmg: 3, range: 58, startup: 4, active: 3, recover: 7, reach: 72, kb: 2 },
-    kick: { dmg: 7, range: 96, startup: 8, active: 4, recover: 13, reach: 114, kb: 5 },
-    special: { dmg: 9, cost: 50, speed: 12.5, startup: 11, recover: 16 },
-    weight: 0.9,
+    name: 'Sable',
+    color: '#b9c0cc',
+    dark: '#767f8f',
+    light: '#eef2f8',
+    skin: '#c98d64',
+    startX: 908,
+    health: 100,
+    walkSpeed: 4.5,
+    jumpVelocity: -15.2,
   },
 ];
-
-export const KEYS = {
-  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', jab: 'KeyF', kick: 'KeyG', special: 'KeyH' },
-  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', jab: 'Comma', kick: 'Period', special: 'Slash' },
-};
-
-export const STAGE = {
-  skyTop: '#050510',
-  skyMid: '#1b2a6b',
-  skyBot: '#4a6fa5',
-  sun: '#cfe8ff',
-  mountain: '#3a2b5c',
-  dojo: '#4a2c1a',
-  floor: '#2c2c44',
-  floorLine: '#1c1c2e',
-  lantern: '#ff5a3c',
-};

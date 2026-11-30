@@ -1,86 +1,70 @@
-// Ember Clash — entry point. Owns the screen state (title / how / fight),
-// the fixed-timestep loop, pause/mute/rematch keys, and the ?shot=
-// scenes the screenshots are taken from.
-import { CANVAS_W, CANVAS_H } from './config.js';
+// Bootstrap: wire world, renderer, input and sound together.
+// With ?shot= the page freezes on one staged frame; otherwise it
+// runs the live game on a fixed-step loop.
+import { SoundBank } from './audio.js';
+import { Input } from './input.js';
+import { Renderer } from './render.js';
+import { parseShotParams, stageShot } from './shots.js';
 import { World } from './world.js';
-import { initInput, readPlayer, wasPressed, anyKey, mouse, endFrame, isDown } from './input.js';
-import { ensureAudio, toggleMute, sfx } from './audio.js';
-import { drawWorld, drawTitle, drawHow, drawPaused } from './render.js';
-import { stageShot } from './shots.js';
 
-window.__errs = [];
-window.addEventListener('error', (e) => window.__errs.push(String(e.message || e.error)));
-
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-canvas.width = CANVAS_W; canvas.height = CANVAS_H;
-initInput(canvas);
-
-const params = new URLSearchParams(location.search);
-const shotName = params.get('shot');
-const seed = Number(params.get('seed') || 11);
+const canvas = document.getElementById('stage');
+const renderer = new Renderer(canvas);
+const input = new Input();
+const sound = new SoundBank();
+const { shot, seed } = parseShotParams();
 const world = new World(seed);
-let screen = 'title';
-let paused = false;
-let buttons = [];
-let t = 0;
 
-if (shotName) {
-  const staged = stageShot(shotName, world);
-  screen = staged.screen;
+const SOUND_FOR = {
+  swing: 'swing', hit: 'hit', block: 'block', jump: 'jump',
+  special: 'special', ko: 'ko', count: 'count', fight: 'fight',
+};
+
+function drainSounds() {
+  for (const name of world.events) {
+    const fn = SOUND_FOR[name];
+    if (fn) sound[fn]();
+  }
+  world.events.length = 0;
 }
 
-function startMatch(vsCpu) {
-  ensureAudio();
-  world.startMatch(vsCpu);
-  screen = 'fight';
-  paused = false;
-  sfx.select();
-}
-function backToTitle() {
-  screen = 'title';
-  world.reset(seed);
-}
-function stepTitle() {
-  if (mouse.clicked) {
-    for (const b of buttons) {
-      if (mouse.clickX > 390 && mouse.clickX < 890 && mouse.clickY > b.y && mouse.clickY < b.y + 56) {
-        if (b.id === '2p') startMatch(false);
-        else if (b.id === 'cpu') startMatch(true);
-        else if (b.id === 'how') { screen = 'how'; sfx.select(); }
-        return;
+if (shot) {
+  stageShot(world, shot);
+  world.events.length = 0;
+  renderer.draw(world);
+} else {
+  let last = performance.now();
+  let acc = 0;
+  let paused = false;
+  const STEP_MS = 1000 / 60;
+  function frame(now) {
+    acc += Math.min(100, now - last);
+    last = now;
+    while (acc >= STEP_MS) {
+      acc -= STEP_MS;
+      if (input.wasPressed('Enter') || input.wasPressed('NumpadEnter')) {
+        sound.ensure();
+        if (world.screen === 'title' || world.screen === 'matchEnd') world.startMatch();
       }
+      if (input.wasPressed('KeyM')) {
+        sound.ensure();
+        sound.toggleMute();
+      }
+      if (input.wasPressed('KeyP')) paused = !paused;
+      if (paused) {
+        input.endStep();
+        continue;
+      }
+      if (input.pressed.size > 0) sound.ensure();
+      if (world.screen === 'fight' || world.screen === 'roundEnd') {
+        world.update(input.stateFor(0), input.stateFor(1));
+      } else {
+        world.update(null, null);
+      }
+      drainSounds();
+      input.endStep();
     }
+    renderer.draw(world);
+    requestAnimationFrame(frame);
   }
-  if (wasPressed('Digit1')) startMatch(false);
-  if (wasPressed('Digit2')) startMatch(true);
-  if (wasPressed('Digit3') || wasPressed('KeyH')) { screen = 'how'; sfx.select(); }
-  if (wasPressed('Enter')) startMatch(false);
-}
-function stepFight() {
-  if (wasPressed('KeyP')) { paused = !paused; return; }
-  if (paused) return;
-  if (wasPressed('KeyM')) { toggleMute(); return; }
-  if (wasPressed('KeyR') && world.phase === 'match_end') { startMatch(world.cpu.b); return; }
-  if (wasPressed('Escape')) { backToTitle(); return; }
-  const ia = readPlayer('p1');
-  const ib = readPlayer('p2');
-  world.step(ia, ib);
-}
-function frame() {
-  t += 1;
-  if (!shotName) {
-    if (screen === 'title') stepTitle();
-    else if (screen === 'how') { if (mouse.clicked || anyKey()) { screen = 'title'; } }
-    else if (screen === 'fight') stepFight();
-  }
-  if (screen === 'title') buttons = drawTitle(ctx, world, t, mouse) || [];
-  else if (screen === 'how') drawHow(ctx);
-  else {
-    drawWorld(ctx, world, t);
-    if (paused) drawPaused(ctx);
-  }
-  endFrame();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);

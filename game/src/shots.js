@@ -1,54 +1,75 @@
-// Screenshot scenes: each one plays the real rules forward from a fresh
-// world with a fixed seed, steered by the autopilot on both sides, so
-// the frame is what a real match looks like and the same seed always
-// gives the same frame.
-import { PHASE } from './world.js';
-import { ST } from './fighter.js';
+// Deterministic staging for screenshots: ?shot=<scene>&seed=<n>
+// prepares one frozen, reproducible frame of the game.
+import { blankState } from './input.js';
 
-const STEP = 1; // world.step is one 60fps frame
-const IDLE_INPUT = { left: false, right: false, jump: false, block: false, jab: false, kick: false, special: false, dash: 0 };
+export function parseShotParams() {
+  const params = new URLSearchParams(window.location.search);
+  const shot = params.get('shot');
+  const seedRaw = Number.parseInt(params.get('seed') || '1', 10);
+  return { shot, seed: Number.isFinite(seedRaw) ? seedRaw : 1 };
+}
 
-/** Set `world` to the named scene and return which screen to draw. */
-export function stageShot(name, world) {
-  if (name === 'start') return { screen: 'title' };
-  world.startMatch(false);
-  world.cpu = { a: true, b: true };
-  const idle = IDLE_INPUT;
-  const run = (n) => { for (let i = 0; i < n; i++) world.step(idle, idle); };
+function scriptedState(step, who) {
+  const s = blankState();
+  if (who === 0) {
+    if (step < 50) s.right = true;
+    else if (step === 60 || step === 120) s.jab = true;
+    else if (step === 90) s.kick = true;
+    else if (step > 140 && step < 170) s.left = true;
+    else if (step === 185) s.jab = true;
+  } else {
+    if (step < 42) s.left = true;
+    else if (step === 70) s.kick = true;
+    else if (step === 105 || step === 160) s.jab = true;
+    else if (step > 175 && step < 195) s.right = true;
+    else if (step === 200) s.block = true;
+  }
+  return s;
+}
+
+function runScript(world, steps) {
+  for (let i = 0; i < steps; i++) {
+    world.update(scriptedState(i, 0), scriptedState(i, 1));
+  }
+}
+
+export function stageShot(world, name) {
+  if (name === 'start') {
+    world.screen = 'title';
+    return;
+  }
+  world.startMatch();
+  // Skip the round announcement so the staged action runs at once.
+  world.announceT = 0;
+  if (name === 'play') {
+    runScript(world, 228);
+    return;
+  }
   if (name === 'special') {
-    // Stage a clean projectile flight: fighters far apart, Ash fires an
-    // ember fireball, freeze it mid-stage. Still the game's own rules:
-    // startSpecial + step() run the real projectile.
-    world.startMatch(false);
-    world.cpu = { a: true, b: true };
-    world.a.x = 300; world.b.x = 980;
-    world.a.meter = 100;
-    world.a.facing = 1; world.b.facing = -1;
-    world.a.startSpecial();
-    // The intro lasts 70 frames before fighters update; allow 220.
-    for (let i = 0; i < 220; i++) {
-      world.step(idle, idle);
-      if (world.projectiles.length > 0 && world.projectiles[0].x > 600) break;
-    }
-    return { screen: 'fight' };
+    const [a, b] = world.fighters;
+    a.x = 430;
+    b.x = 900;
+    a.meter = 100;
+    const cast = blankState();
+    cast.special = true;
+    world.update(cast, blankState());
+    for (let i = 0; i < 26; i++) world.update(blankState(), blankState());
+    return;
   }
   if (name === 'end') {
-    // Fight until a round ends in a KO, then hold the banner frame.
-    for (let i = 0; i < 60 * 240; i++) {
-      world.step(idle, idle);
-      if (world.phase === PHASE.ROUND_END && world.winner) break;
-      if (world.phase === PHASE.MATCH_END) break;
+    const [a, b] = world.fighters;
+    world.wins[0] = 1;
+    a.x = 560;
+    b.x = 640;
+    b.health = 5;
+    const jab = blankState();
+    jab.jab = true;
+    world.update(jab, blankState());
+    for (let i = 0; i < 40 && world.screen === 'fight'; i++) {
+      world.update(blankState(), blankState());
     }
-    run(48);
-    return { screen: 'fight' };
+    for (let i = 0; i < 12; i++) world.update(blankState(), blankState());
+    return;
   }
-  // play: a mid-fight exchange — run until a hit lands, then a few frames more.
-  const hp0 = world.a.hp + world.b.hp;
-  for (let i = 0; i < 60 * 30; i++) {
-    world.step(idle, idle);
-    if (world.a.hp + world.b.hp < hp0) break;
-    if (world.phase !== PHASE.FIGHT && world.phase !== PHASE.INTRO) { world.startMatch(false); world.cpu = { a: true, b: true }; }
-  }
-  run(12);
-  return { screen: 'fight' };
+  world.screen = 'title';
 }
